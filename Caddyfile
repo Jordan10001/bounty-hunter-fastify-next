@@ -1,0 +1,12 @@
+:80 {
+	encode zstd gzip
+
+	@backend path /api /api/* /docs /docs/* /uploads/* /health
+	handle @backend {
+		reverse_proxy be:4000
+	}
+
+	handle {
+		reverse_proxy fe:3000
+	}
+}

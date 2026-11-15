@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model Role {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  users     User[]
+  @@map("roles")
+}
+
+model User {
+  id                   Int                    @id @default(autoincrement())
+  roleId               Int                    @map("role_id")
+  name                 String                 @db.VarChar(255)
+  email                String                 @unique @db.VarChar(255)
+  emailVerifiedAt      DateTime?              @map("email_verified_at")
+  password             String                 @db.VarChar(255)
+  reward               Decimal                @default(0) @db.Decimal(18, 2)
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+  role                 Role                   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  bounties             Bounty[]
+  claims               Claim[]                @relation("HunterClaims")
+  withdrawals          Withdrawal[]
+  personalAccessTokens PersonalAccessToken[]
+  @@index([roleId])
+  @@map("users")
+}
+
+model Bounty {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  title     String    @db.VarChar(255)
+  image     String    @db.VarChar(255)
+  name      String    @db.VarChar(255)
+  age       Int
+  noHp      String    @map("no_hp") @db.VarChar(20)
+  email     String    @db.VarChar(255)
+  address   String    @db.Text
+  reason    String    @db.Text
+  price     Decimal   @db.Decimal(18, 2)
+  isClaimed Boolean   @default(false) @map("is_claimed")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claims    Claim[]
+  @@index([userId])
+  @@index([deletedAt])
+  @@map("bounties")
+}
+
+model Claim {
+  id        Int         @id @default(autoincrement())
+  bountyId  Int         @map("bounty_id")
+  hunterId  Int         @map("hunter_id")
+  status    ClaimStatus @default(pending)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+  bounty    Bounty      @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  hunter    User        @relation("HunterClaims", fields: [hunterId], references: [id], onDelete: Cascade)
+  @@index([bountyId])
+  @@index([hunterId])
+  @@map("claims")
+}
+
+model Withdrawal {
+  id        Int              @id @default(autoincrement())
+  userId    Int              @map("user_id")
+  amount    Decimal          @db.Decimal(18, 2)
+  tax       Decimal          @db.Decimal(18, 2)
+  netAmount Decimal          @map("net_amount") @db.Decimal(18, 2)
+  status    WithdrawalStatus @default(pending)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@map("withdrawals")
+}
+
+model PersonalAccessToken {
+  id            Int       @id @default(autoincrement())
+  tokenableType String    @map("tokenable_type") @db.VarChar(255)
+  tokenableId   Int       @map("tokenable_id")
+  name          String    @db.Text
+  token         String    @unique @db.VarChar(64)
+  abilities     String?   @db.Text
+  lastUsedAt    DateTime? @map("last_used_at")
+  expiresAt     DateTime? @map("expires_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  user          User      @relation(fields: [tokenableId], references: [id], onDelete: Cascade)
+  @@index([tokenableType, tokenableId])
+  @@index([expiresAt])
+  @@map("personal_access_tokens")
+}
+
+enum ClaimStatus {
+  pending
+  success
+  failed
+  @@map("claim_status")
+}
+
+enum WithdrawalStatus {
+  pending
+  approved
+  rejected
+  @@map("withdrawal_status")
+}
