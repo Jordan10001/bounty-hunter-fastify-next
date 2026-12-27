@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
 const API_ORIGIN = API.replace(/\/api\/?$/, '');
@@ -28,9 +29,17 @@ const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'withdraw', label: 'Saldo & penarikan', icon: '↗' },
 ];
 
-export default function Home() {
+const tabPaths: Record<Tab, string> = {
+  market: '/bounties', mine: '/my-bounties', claims: '/claims', verify: '/admin/claims',
+  'admin-bounties': '/admin/bounties', profile: '/profile', withdraw: '/withdrawals',
+};
+const pathTabs: Record<string, Tab> = Object.fromEntries(Object.entries(tabPaths).map(([tab, path]) => [path, tab])) as Record<string, Tab>;
+
+export default function Home({ initialTab = 'market' }: { initialTab?: Tab }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
-  const [tab, setTab] = useState<Tab>('market');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -47,6 +56,18 @@ export default function Home() {
   const [claimFilter, setClaimFilter] = useState('all');
   const [editing, setEditing] = useState<Bounty | null>(null);
   const [details, setDetails] = useState<Bounty | null>(null);
+
+  const navigateToTab = (nextTab: Tab) => {
+    setTab(nextTab);
+    setEditing(null);
+    router.push(tabPaths[nextTab]);
+  };
+
+  useEffect(() => {
+    const pathTab = pathTabs[pathname];
+    if (pathname === '/') setTab('market');
+    else if (pathTab) setTab(pathTab);
+  }, [pathname]);
 
   const refresh = useCallback(async (activeTab: Tab = tab, currentUser = user) => {
     if (!currentUser) return;
@@ -66,6 +87,9 @@ export default function Home() {
     api('/home').then(setHome).catch(() => {});
   }, []);
   useEffect(() => { if (user) refresh(tab, user).catch((e) => setError(e.message)); }, [tab, user?.id, search, claimFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (user && user.role?.name !== 'admin' && (tab === 'verify' || tab === 'admin-bounties')) router.replace('/bounties');
+  }, [user, tab, router]);
 
   async function perform(action: () => Promise<any>, success: string) {
     setBusy(true); setError(''); setMessage('');
@@ -77,7 +101,7 @@ export default function Home() {
     event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setError('');
     try {
       const userData = await api<{ user: User }>(mode === 'login' ? '/login' : '/register', { method: 'POST', body: JSON.stringify(Object.fromEntries(form)) });
-      const signedIn = (userData as any).user ?? userData; setUser(signedIn); setTab('market'); setMessage(mode === 'login' ? 'Berhasil masuk.' : 'Pendaftaran berhasil.');
+      const signedIn = (userData as any).user ?? userData; setUser(signedIn); navigateToTab('market'); setMessage(mode === 'login' ? 'Berhasil masuk.' : 'Pendaftaran berhasil.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Tidak dapat masuk'); }
     finally { setBusy(false); }
   }
@@ -106,10 +130,10 @@ export default function Home() {
   const visibleTabs = tabs.filter((t) => !((t.id === 'verify' || t.id === 'admin-bounties') && !admin) && !(t.id === 'withdraw' && admin));
   const list = tab === 'mine' ? myBounties : tab === 'admin-bounties' ? adminBounties : bounties;
   return <main className="workspace">
-    <aside className="sidebar"><a className="brand side-brand" href="#"><span className="brand-mark">W</span> WFD<span className="brand-dot">.</span></a><div className="side-label">WORKSPACE</div><nav>{visibleTabs.map((t) => <button key={t.id} className={`nav-item ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setEditing(null); }}><span className="nav-icon">{t.icon}</span>{t.label}{t.id === 'verify' && home?.stats?.pending_claims > 0 && <i className="nav-count">{home.stats.pending_claims}</i>}</button>)}</nav><div className="side-bottom"><div className="user-chip"><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><div><b>{user.name}</b><small>{admin ? 'Administrator' : 'Hunter'}</small></div></div><button className="logout" onClick={logout}>Keluar <span>↗</span></button></div></aside>
+    <aside className="sidebar"><a className="brand side-brand" href="/bounties"><span className="brand-mark">W</span> WFD<span className="brand-dot">.</span></a><div className="side-label">WORKSPACE</div><nav>{visibleTabs.map((t) => <button key={t.id} className={`nav-item ${tab === t.id ? 'active' : ''}`} onClick={() => navigateToTab(t.id)}><span className="nav-icon">{t.icon}</span>{t.label}{t.id === 'verify' && home?.stats?.pending_claims > 0 && <i className="nav-count">{home.stats.pending_claims}</i>}</button>)}</nav><div className="side-bottom"><div className="user-chip"><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><div><b>{user.name}</b><small>{admin ? 'Administrator' : 'Hunter'}</small></div></div><button className="logout" onClick={logout}>Keluar <span>↗</span></button></div></aside>
     <section className="main-area"><header className="workspace-head"><div><span className="breadcrumb">WFD / <b>{visibleTabs.find((t) => t.id === tab)?.label ?? 'Workspace'}</b></span><h1>{tab === 'market' ? 'Jelajahi bounty' : visibleTabs.find((t) => t.id === tab)?.label}</h1></div><div className="head-right"><div className="balance-pill"><span>Saldo reward</span><b>{rupiah(user.reward)}</b></div><span className="avatar head-avatar">{user.name.slice(0, 1).toUpperCase()}</span></div></header>
       {(error || message) && <div className={`alert inline-alert ${error ? 'error' : 'success'}`}>{error || message}<button onClick={() => { setError(''); setMessage(''); }}>×</button></div>}
-      {tab === 'market' && <><div className="page-intro"><div><span className="eyebrow">TEMUKAN MISI BERIKUTNYA</span><p>Jelajahi target dan bounty dari komunitas hunter.</p></div><button className="button primary" onClick={() => { setEditing({} as Bounty); setTab('mine'); }}>＋ Buat bounty</button></div><div className="toolbar"><div className="searchbox"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari judul atau nama target…"/></div><span className="results-count">{bounties.length} bounty tersedia</span></div><BountyGrid items={bounties} actionLabel="Lihat detail" onAction={(b) => setDetails(b)} onClaim={(b) => perform(() => api(`/bounties/${b.id}/claim`, { method: 'POST' }), 'Bounty berhasil diklaim. Tunggu verifikasi admin.')} /></>}
+      {tab === 'market' && <><div className="page-intro"><div><span className="eyebrow">TEMUKAN MISI BERIKUTNYA</span><p>Jelajahi target dan bounty dari komunitas hunter.</p></div><button className="button primary" onClick={() => { navigateToTab('mine'); setEditing({} as Bounty); }}>＋ Buat bounty</button></div><div className="toolbar"><div className="searchbox"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari judul atau nama target…"/></div><span className="results-count">{bounties.length} bounty tersedia</span></div><BountyGrid items={bounties} actionLabel="Lihat detail" onAction={(b) => setDetails(b)} onClaim={(b) => perform(() => api(`/bounties/${b.id}/claim`, { method: 'POST' }), 'Bounty berhasil diklaim. Tunggu verifikasi admin.')} /></>}
       {tab === 'mine' && <><div className="page-intro"><div><span className="eyebrow">KONTEN YANG KAMU KELOLA</span><p>Buat bounty baru atau perbarui bounty yang sudah terbit.</p></div><button className="button primary" onClick={() => setEditing({} as Bounty)}>＋ Buat bounty</button></div>{editing && <BountyForm bounty={editing.id ? editing : null} onSubmit={submitBounty} onCancel={() => setEditing(null)} busy={busy}/>}<BountyGrid items={myBounties} actionLabel="Detail" onAction={setDetails} onEdit={setEditing} onDelete={(b) => perform(() => api(`/bounties/${b.id}`, { method: 'DELETE' }), 'Bounty dihapus.')} /></>}
       {tab === 'claims' && <><div className="page-intro"><div><span className="eyebrow">PERJALANAN HUNTER</span><p>Pantau perkembangan klaim yang sudah kamu kirim.</p></div></div><ClaimList items={claims}/></>}
       {tab === 'verify' && <><div className="page-intro"><div><span className="eyebrow">PANEL ADMIN</span><p>Periksa klaim dan tentukan hasil verifikasi.</p></div><select className="select" value={claimFilter} onChange={(e) => setClaimFilter(e.target.value)}><option value="all">Semua status</option><option value="pending">Pending</option><option value="success">Success</option><option value="failed">Failed</option></select></div><ClaimList items={adminClaims} admin onApprove={(c) => perform(() => api(`/admin/claims/${c.id}/approve`, { method: 'POST' }), 'Klaim disetujui. Reward sudah ditambahkan.')} onReject={(c) => perform(() => api(`/admin/claims/${c.id}/reject`, { method: 'POST' }), 'Klaim ditolak dan bounty tersedia lagi.')}/></>}
